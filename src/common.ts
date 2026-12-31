@@ -15,5 +15,5 @@ export function imageItem(id: string, url: string, name: string, path: string, e
 }
 export function metadata(type: string, name: string, values: unknown) {
   const list = Array.isArray(values) ? values : values == null ? [] : [values];
-  return { type, name, value: list.map((v) => String(v ?? "").trim()).filter(Boolean).map((v) => ({ name: v, onTap: {}, extern: {} })) };
+  return { type, name, value: list.map((v) => String(v ?? "").trim()).filter(Boolean).map((v) => ({ name: v, onTap: null, extern: {} })) };
 }
