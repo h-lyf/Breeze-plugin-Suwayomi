@@ -20,15 +20,39 @@ type Manga = {
   status?: string; inLibrary?: boolean; chapters?: { nodes?: Chapter[] };
 };
 
+function settingText(value: unknown, fallback = ""): string {
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return fallback;
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === "object" && "value" in parsed) {
+        return settingText((parsed as { value?: unknown }).value, fallback);
+      }
+      if (typeof parsed === "string") return parsed;
+    } catch {
+      return text;
+    }
+    return text;
+  }
+  if (value && typeof value === "object") {
+    const wrapped = value as { value?: unknown };
+    if ("value" in wrapped) return settingText(wrapped.value, fallback);
+    return fallback;
+  }
+  return value == null ? fallback : String(value);
+}
+
 async function readSetting(key: string, fallback: string): Promise<string> {
-  const raw = await pluginConfig.load(key, JSON.stringify({ value: fallback }));
-  try { return asString(JSON.parse(raw)?.value, fallback); } catch { return fallback; }
+  const raw = await pluginConfig.load(key, fallback);
+  return settingText(raw, fallback);
 }
 async function config() {
-  const serverUrl = (await readSetting("server.url", DEFAULT_SERVER_URL)).trim().replace(/\/+$/, "");
+  const serverUrl = (await readSetting("server.url", "")).trim().replace(/\/+$/, "");
   const username = await readSetting("server.username", "");
   const password = await readSetting("server.password", "");
   const sourceId = (await readSetting("server.sourceId", "")).trim();
+  if (!serverUrl) throw new Error("请先在插件设置中填写 Suwayomi 服务器地址");
   if (!/^https?:\/\//i.test(serverUrl)) throw new Error("服务器地址必须以 http:// 或 https:// 开头");
   return { serverUrl, username, password, sourceId };
 }
@@ -363,7 +387,7 @@ async function getSettingsBundle(): Promise<SettingsBundleContract> {
   } as SettingsBundleContract;
 }
 async function onSettingChanged(payload: SettingChangedPayload<unknown> = { key: "", value: "" } as SettingChangedPayload<unknown>) {
-  await pluginConfig.save(payload.key, JSON.stringify({ value: payload.value }));
+  await pluginConfig.save(payload.key, settingText(payload.value, ""));
   return {};
 }
 async function getCapabilitiesBundle() {
