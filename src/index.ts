@@ -3,7 +3,8 @@ import type {
   ComicDetailContract, ReadSnapshotPayload, ReadSnapshotContract,
   ChapterPayload, ChapterContentContract, FetchImageBytesPayload,
   SettingChangedPayload, SettingsBundleContract,
-  FavoriteWorkflowStartPayload, FavoriteWorkflowContinuePayload, FavoriteWorkflowResult
+  FavoriteWorkflowStartPayload, FavoriteWorkflowContinuePayload, FavoriteWorkflowResult,
+  ComicPagedListContract, PluginCloudFavoritePagesBundleContract, PluginHomeTab
 } from "breeze-plugin-kit";
 import { pluginConfig, runtime } from "breeze-plugin-kit";
 import { PLUGIN_ID, DEFAULT_SERVER_URL, asString, asNumber, absoluteUrl, imageItem, metadata } from "./common";
@@ -70,6 +71,28 @@ function listItem(manga: Manga, baseUrl: string) {
     raw: manga, extern: { mangaId: id }
   };
 }
+type CloudFavoritePayload = { page?: number; extern?: Record<string, unknown> };
+
+async function getCloudFavoriteData(payload: CloudFavoritePayload = {}): Promise<ComicPagedListContract> {
+  const cfg = await config();
+  const page = Math.max(1, asNumber(payload.page, asNumber(payload.extern?.page, 1)));
+  const pageSize = 30;
+  const offset = (page - 1) * pageSize;
+  const data = await gql<{ mangas: { nodes: Manga[]; totalCount: number } }>(
+    "query CloudFavoriteMangas($first: Int!, $offset: Int!) { mangas(first: $first, offset: $offset, condition: { inLibrary: true }, orderBy: TITLE, orderByType: ASC) { nodes { " +
+    mangaFields + " } totalCount } }",
+    { first: pageSize, offset }
+  );
+  const items = (data.mangas?.nodes ?? []).map((m) => listItem(m, cfg.serverUrl));
+  const totalCount = asNumber(data.mangas?.totalCount, items.length);
+  return {
+    source: PLUGIN_ID,
+    extern: payload.extern ?? null,
+    scheme: { version: "1.0.0", type: "cloudFavoriteFeed", card: "comicGrid" },
+    data: { items, hasReachedMax: offset + items.length >= totalCount }
+  } as ComicPagedListContract;
+}
+
 async function searchComic(payload: SearchComicPayload = {}): Promise<SearchResultContract> {
   const cfg = await config();
   const page = Math.max(1, asNumber(payload.page, 1));
@@ -280,6 +303,26 @@ async function continueFavoriteAction(_payload: FavoriteWorkflowContinuePayload)
   };
 }
 
+async function getPluginCloudFavoritePagesBundle(): Promise<PluginCloudFavoritePagesBundleContract> {
+  const tabs: PluginHomeTab[] = [{
+    id: "cloudFavorite",
+    title: "Suwayomi 书架",
+    scene: {
+      title: "Suwayomi 书架",
+      source: PLUGIN_ID,
+      body: {
+        type: "pluginPagedComicList",
+        request: { fnPath: "getCloudFavoriteData", core: {}, extern: {} }
+      }
+    }
+  }];
+  return {
+    source: PLUGIN_ID,
+    scheme: { version: "1.0.0", type: "cloudFavoritePagesBundle" },
+    data: { tabs }
+  };
+}
+
 async function getInfo(): Promise<InfoContract> { return buildPluginInfo(); }
 async function getSettingsBundle(): Promise<SettingsBundleContract> {
   const values = {
@@ -321,4 +364,4 @@ async function testConnection() {
   );
   return { ok: true, sourceCount: data.sources?.totalCount ?? data.sources?.nodes?.length ?? 0, sources: data.sources?.nodes ?? [] };
 }
-export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, startFavoriteAction, continueFavoriteAction, getSettingsBundle, getCapabilitiesBundle, onSettingChanged, testConnection };
+export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, startFavoriteAction, continueFavoriteAction, getPluginCloudFavoritePagesBundle, getCloudFavoriteData, getSettingsBundle, getCapabilitiesBundle, onSettingChanged, testConnection };
