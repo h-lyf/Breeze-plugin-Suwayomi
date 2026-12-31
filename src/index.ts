@@ -136,8 +136,8 @@ async function getComicDetail(payload: ComicDetailPayload = {}): Promise<ComicDe
       extern: { mangaId: comicId, sourceId: String(manga.sourceId ?? "") }
     },
     eps: series, recommend: [], totalViews: 0, totalLikes: 0, totalComments: 0,
-    isFavourite: false, isLiked: false, allowComments: false, allowLike: false,
-    allowCollected: false, allowDownload: true, extern: {}
+    isFavourite: Boolean(manga.inLibrary), isLiked: false, allowComments: false, allowLike: false,
+    allowCollected: true, allowDownload: true, extern: {}
   };
   return {
     source: PLUGIN_ID, comicId, extern: payload.extern ?? null,
@@ -215,6 +215,94 @@ async function fetchImageBytes(payload: FetchImageBytesPayload = {}): Promise<Ui
   if (!response.ok) throw new Error("图片下载失败: HTTP " + response.status);
   return new Uint8Array(await response.arrayBuffer());
 }
+type FavoriteAction = "add" | "removeAll" | "removeFromTarget" | "move";
+type FavoriteWorkflowStartPayload = {
+  comicId?: string;
+  action?: FavoriteAction;
+  currentFavorite?: boolean;
+  context?: { target?: { id?: string; name?: string } };
+  extern?: Record<string, unknown>;
+};
+type FavoriteWorkflowContinuePayload = {
+  comicId?: string;
+  action?: FavoriteAction;
+  continuationToken?: string;
+  input?: { cancelled?: boolean; key?: string; value?: unknown; created?: string; values?: Record<string, unknown> };
+  extern?: Record<string, unknown>;
+};
+type FavoriteWorkflowResult = {
+  status: "completed" | "awaitingInput" | "partial" | "failed" | "cancelled";
+  favorited?: boolean;
+  committed?: boolean;
+  message?: string;
+  errorCode?: string;
+  continuationToken?: string;
+  input?: Record<string, unknown>;
+};
+
+async function setMangaLibraryStatus(comicId: string, inLibrary: boolean): Promise<boolean> {
+  if (!/^\\d+$/.test(comicId)) throw new Error("漫画 ID 格式无效，无法映射到 Suwayomi 漫画");
+  const mangaId = Number(comicId);
+  if (!Number.isSafeInteger(mangaId) || mangaId < 0) throw new Error("Suwayomi 漫画 ID 超出有效范围");
+
+  const current = await gql<{ manga: { id: number; inLibrary?: boolean } | null }>(
+    "query FavoriteMangaState($id: Int!) { manga(id: $id) { id inLibrary } }",
+    { id: mangaId }
+  );
+  if (!current.manga) throw new Error("Suwayomi 中找不到漫画 ID: " + comicId);
+  if (Boolean(current.manga.inLibrary) === inLibrary) return false;
+
+  const updated = await gql<{ updateManga: { manga: { id: number; inLibrary?: boolean } } | null }>(
+    "mutation SetMangaLibraryStatus($input: UpdateMangaInput!) { updateManga(input: $input) { manga { id inLibrary } } }",
+    { input: { id: mangaId, patch: { inLibrary } } }
+  );
+  const actual = updated.updateManga?.manga?.inLibrary;
+  if (typeof actual !== "boolean" || actual !== inLibrary) {
+    throw new Error("Suwayomi 未确认书架状态已更新");
+  }
+  return true;
+}
+
+async function startFavoriteAction(payload: FavoriteWorkflowStartPayload = {}): Promise<FavoriteWorkflowResult> {
+  const comicId = asString(payload.comicId).trim();
+  if (!comicId) {
+    return { status: "failed", favorited: false, committed: false, message: "comicId 不能为空", errorCode: "INVALID_COMIC_ID" };
+  }
+
+  if (payload.action !== "add" && payload.action !== "removeAll") {
+    return {
+      status: "failed",
+      message: "Suwayomi 书架不支持收藏夹移动或按目标移除操作",
+      errorCode: "UNSUPPORTED_ACTION"
+    };
+  }
+
+  try {
+    const changed = await setMangaLibraryStatus(comicId, payload.action === "add");
+    return {
+      status: "completed",
+      favorited: payload.action === "add",
+      committed: changed
+    };
+  } catch (error) {
+    return {
+      status: "failed",
+      favorited: false,
+      committed: false,
+      message: error instanceof Error ? error.message : String(error),
+      errorCode: "SUWAYOMI_LIBRARY_UPDATE_FAILED"
+    };
+  }
+}
+
+async function continueFavoriteAction(_payload: FavoriteWorkflowContinuePayload = {}): Promise<FavoriteWorkflowResult> {
+  return {
+    status: "failed",
+    message: "Suwayomi 书架操作不需要额外交互，请重新点击云收藏",
+    errorCode: "UNEXPECTED_CONTINUATION"
+  };
+}
+
 async function getInfo(): Promise<InfoContract> { return buildPluginInfo(); }
 async function getSettingsBundle(): Promise<SettingsBundleContract> {
   const values = {
@@ -256,4 +344,4 @@ async function testConnection() {
   );
   return { ok: true, sourceCount: data.sources?.totalCount ?? data.sources?.nodes?.length ?? 0, sources: data.sources?.nodes ?? [] };
 }
-export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, getSettingsBundle, getCapabilitiesBundle, onSettingChanged, testConnection };
+export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, startFavoriteAction, continueFavoriteAction, getSettingsBundle, getCapabilitiesBundle, onSettingChanged, testConnection };
