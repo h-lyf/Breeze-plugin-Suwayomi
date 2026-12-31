@@ -24,12 +24,32 @@ Breeze 插件：连接自托管的 [Suwayomi-Server](https://github.com/Suwayomi
 
 ## 安装
 
-1. 打开 [Development Build](https://github.com/h-lyf/Breeze-plugin-Suwayomi/releases/tag/dev)。
-2. 下载最新的 `manifest.json` 和 `breeze-plugin-suwayomi.bundle.cjs`。
-3. 按 Breeze 的插件导入方式安装插件。
-4. 打开插件设置，填写 Suwayomi 服务器地址。
+### 方式一：通过 URL 网络安装（推荐）
 
-开发版是滚动更新的预发布版本，可能包含尚未验证的改动。每次 `main` 分支更新并成功构建后，开发版 Release 的附件会自动替换。
+可以直接在 Breeze 中使用插件 bundle 地址安装，无需先下载文件：
+
+```text
+https://github.com/h-lyf/Breeze-plugin-Suwayomi/releases/download/dev/breeze-plugin-suwayomi.bundle.cjs
+```
+
+安装步骤：
+
+1. 打开 Breeze 的「发现」页面。
+2. 点击右上角设置，进入「插件商店」。
+3. 选择「浏览与安装」→「网络安装」。
+4. 将上面的完整 URL 粘贴到输入框中，确认安装。
+5. 安装完成后进入插件设置，填写 Suwayomi 服务器地址。
+
+> 这是指向 `dev` 开发版的固定下载地址。每次开发版成功发布后，链接会继续指向更新后的 bundle；开发版属于滚动更新版本，可能包含尚未验证的改动。
+
+### 方式二：从 GitHub Release 下载后安装
+
+1. 打开 [Development Build](https://github.com/h-lyf/Breeze-plugin-Suwayomi/releases/tag/dev)。
+2. 下载 `breeze-plugin-suwayomi.bundle.cjs`。
+3. 在 Breeze 的插件商店中选择本地安装，并选择下载的 bundle 文件。
+4. 安装完成后进入插件设置，填写 Suwayomi 服务器地址。
+
+安装完成后，确保 Breeze 所在设备可以访问 Suwayomi-Server。
 
 ## 设置
 
@@ -95,6 +115,10 @@ Suwayomi 搜索源返回的漫画记录不一定已经包含完整详情和章�
 
 - 漫画封面：`/api/v1/manga/{mangaId}/thumbnail`
 - 章节图片：使用 `fetchChapterPages` 返回的页面路径。
+
+## 项目生成说明
+
+**本插件的全部项目内容均由 ChatGPT 生成。** 包括插件源代码、构建与发布配置，以及 README 等项目文档。项目需求和功能方向由使用者提出，再由 ChatGPT 根据需求编写和修改实现。
 
 ## 本地构建
 
