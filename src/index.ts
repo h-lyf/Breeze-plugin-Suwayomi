@@ -2,7 +2,8 @@ import type {
   InfoContract, SearchComicPayload, SearchResultContract, ComicDetailPayload,
   ComicDetailContract, ReadSnapshotPayload, ReadSnapshotContract,
   ChapterPayload, ChapterContentContract, FetchImageBytesPayload,
-  SettingChangedPayload, SettingsBundleContract
+  SettingChangedPayload, SettingsBundleContract,
+  FavoriteWorkflowStartPayload, FavoriteWorkflowContinuePayload, FavoriteWorkflowResult
 } from "breeze-plugin-kit";
 import { pluginConfig, runtime } from "breeze-plugin-kit";
 import { PLUGIN_ID, DEFAULT_SERVER_URL, asString, asNumber, absoluteUrl, imageItem, metadata } from "./common";
@@ -215,30 +216,6 @@ async function fetchImageBytes(payload: FetchImageBytesPayload = {}): Promise<Ui
   if (!response.ok) throw new Error("图片下载失败: HTTP " + response.status);
   return new Uint8Array(await response.arrayBuffer());
 }
-type FavoriteAction = "add" | "removeAll" | "removeFromTarget" | "move";
-type FavoriteWorkflowStartPayload = {
-  comicId?: string;
-  action?: FavoriteAction;
-  currentFavorite?: boolean;
-  context?: { target?: { id?: string; name?: string } };
-  extern?: Record<string, unknown>;
-};
-type FavoriteWorkflowContinuePayload = {
-  comicId?: string;
-  action?: FavoriteAction;
-  continuationToken?: string;
-  input?: { cancelled?: boolean; key?: string; value?: unknown; created?: string; values?: Record<string, unknown> };
-  extern?: Record<string, unknown>;
-};
-type FavoriteWorkflowResult = {
-  status: "completed" | "awaitingInput" | "partial" | "failed" | "cancelled";
-  favorited?: boolean;
-  committed?: boolean;
-  message?: string;
-  errorCode?: string;
-  continuationToken?: string;
-  input?: Record<string, unknown>;
-};
 
 async function setMangaLibraryStatus(comicId: string, inLibrary: boolean): Promise<boolean> {
   if (!/^\\d+$/.test(comicId)) throw new Error("漫画 ID 格式无效，无法映射到 Suwayomi 漫画");
@@ -263,7 +240,7 @@ async function setMangaLibraryStatus(comicId: string, inLibrary: boolean): Promi
   return true;
 }
 
-async function startFavoriteAction(payload: FavoriteWorkflowStartPayload = {}): Promise<FavoriteWorkflowResult> {
+async function startFavoriteAction(payload: FavoriteWorkflowStartPayload): Promise<FavoriteWorkflowResult> {
   const comicId = asString(payload.comicId).trim();
   if (!comicId) {
     return { status: "failed", favorited: false, committed: false, message: "comicId 不能为空", errorCode: "INVALID_COMIC_ID" };
@@ -295,7 +272,7 @@ async function startFavoriteAction(payload: FavoriteWorkflowStartPayload = {}): 
   }
 }
 
-async function continueFavoriteAction(_payload: FavoriteWorkflowContinuePayload = {}): Promise<FavoriteWorkflowResult> {
+async function continueFavoriteAction(_payload: FavoriteWorkflowContinuePayload): Promise<FavoriteWorkflowResult> {
   return {
     status: "failed",
     message: "Suwayomi 书架操作不需要额外交互，请重新点击云收藏",
