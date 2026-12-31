@@ -218,7 +218,7 @@ async function fetchImageBytes(payload: FetchImageBytesPayload = {}): Promise<Ui
 }
 
 async function setMangaLibraryStatus(comicId: string, inLibrary: boolean): Promise<boolean> {
-  if (!/^\\d+$/.test(comicId)) throw new Error("漫画 ID 格式无效，无法映射到 Suwayomi 漫画");
+  if (!/^\d+$/.test(comicId)) throw new Error("漫画 ID 格式无效，无法映射到 Suwayomi 漫画");
   const mangaId = Number(comicId);
   if (!Number.isSafeInteger(mangaId) || mangaId < 0) throw new Error("Suwayomi 漫画 ID 超出有效范围");
 
