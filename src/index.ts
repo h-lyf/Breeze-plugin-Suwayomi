@@ -51,10 +51,13 @@ async function config() {
   const serverUrl = (await readSetting("server.url", "")).trim().replace(/\/+$/, "");
   const username = await readSetting("server.username", "");
   const password = await readSetting("server.password", "");
-  const sourceId = (await readSetting("server.sourceId", "")).trim();
+  const sourceIds = (await readSetting("server.sourceId", ""))
+    .split(/[，,;；\s]+/)
+    .map((id) => id.trim())
+    .filter(Boolean);
   if (!serverUrl) throw new Error("请先在插件设置中填写 Suwayomi 服务器地址");
   if (!/^https?:\/\//i.test(serverUrl)) throw new Error("服务器地址必须以 http:// 或 https:// 开头");
-  return { serverUrl, username, password, sourceId };
+  return { serverUrl, username, password, sourceIds };
 }
 async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
   const cfg = await config();
@@ -140,26 +143,34 @@ async function searchComic(payload: SearchComicPayload = {}): Promise<SearchResu
   const keyword = asString(payload.keyword).trim();
   let mangas: Manga[] = [];
   let hasNextPage = false;
-  if (cfg.sourceId) {
-    const data = await gql<{ fetchSourceManga: { mangas: Manga[]; hasNextPage: boolean } }>(
-      "mutation SearchSource($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { mangas { " +
-      mangaFields + " } hasNextPage } }",
-      { input: { source: cfg.sourceId, type: "SEARCH", page, query: keyword } }
+  let sourceIds = cfg.sourceIds;
+  if (sourceIds.length === 0) {
+    const sourceData = await gql<{ sources: { nodes: Array<{ id: string | number }> } }>(
+      "query AllSources { sources(first: 1000) { nodes { id } } }"
     );
-    mangas = data.fetchSourceManga?.mangas ?? [];
-    hasNextPage = Boolean(data.fetchSourceManga?.hasNextPage);
-  } else {
-    const data = await gql<{ mangas: { nodes: Manga[]; totalCount: number } }>(
-      "query LibraryMangas($first: Int!, $offset: Int!) { mangas(first: $first, offset: $offset, orderBy: TITLE, orderByType: ASC) { nodes { " +
-      mangaFields + " } totalCount } }",
-      { first: 500, offset: 0 }
-    );
-    const all = data.mangas?.nodes ?? [];
-    const filtered = keyword ? all.filter((m) =>
-      (m.title + " " + (m.author ?? "") + " " + (m.artist ?? "")).toLowerCase().includes(keyword.toLowerCase())) : all;
-    const start = (page - 1) * 30;
-    mangas = filtered.slice(start, start + 30);
-    hasNextPage = start + 30 < filtered.length;
+    sourceIds = (sourceData.sources?.nodes ?? []).map((source) => String(source.id)).filter(Boolean);
+  }
+
+  if (sourceIds.length > 0) {
+    const results = await Promise.all(sourceIds.map(async (sourceId) => {
+      const data = await gql<{ fetchSourceManga: { mangas: Manga[]; hasNextPage: boolean } }>(
+        "mutation SearchSource($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { mangas { " +
+        mangaFields + " } hasNextPage } }",
+        { input: { source: sourceId, type: "SEARCH", page, query: keyword } }
+      );
+      return data.fetchSourceManga ?? { mangas: [], hasNextPage: false };
+    }));
+    const seen = new Set<string>();
+    for (const result of results) {
+      for (const manga of result.mangas ?? []) {
+        const key = String(manga.id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          mangas.push(manga);
+        }
+      }
+      hasNextPage = hasNextPage || Boolean(result.hasNextPage);
+    }
   }
   const items = mangas.map((m) => listItem(m, cfg.serverUrl));
   const paging = { page, pages: hasNextPage ? page + 1 : page, total: items.length, hasReachedMax: !hasNextPage };
@@ -380,7 +391,7 @@ async function getSettingsBundle(): Promise<SettingsBundleContract> {
         { key: "server.url", kind: "text", label: "服务器地址", fnPath: "onSettingChanged", persist: true },
         { key: "server.username", kind: "text", label: "用户名（可选）", fnPath: "onSettingChanged", persist: true },
         { key: "server.password", kind: "password", label: "密码（可选）", fnPath: "onSettingChanged", persist: true },
-        { key: "server.sourceId", kind: "text", label: "漫画源 ID（留空搜索书架）", fnPath: "onSettingChanged", persist: true }
+        { key: "server.sourceId", kind: "text", label: "漫画源 ID（可填多个，逗号分隔；留空使用所有源）", fnPath: "onSettingChanged", persist: true }
       ]
     }] },
     data: { canShowUserInfo: false, values }
