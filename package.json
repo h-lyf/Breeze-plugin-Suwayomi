@@ -4,14 +4,16 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.0.0",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "manifest": "node --import tsx build/generate-manifest.ts",
     "build": "pnpm typecheck && pnpm manifest && rspack build"
   },
   "dependencies": {
-    "breeze-plugin-kit": "^0.14.0"
+    "breeze-plugin-kit": "^0.21.0"
   },
   "devDependencies": {
     "@rspack/cli": "^2.1.8",
