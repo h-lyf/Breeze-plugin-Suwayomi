@@ -55,6 +55,6 @@ jobs:
           artifactErrorsFailBuild: true
           generateReleaseNotes: false
           body: |
-            This is the rolling development build of Breeze-plug-Suwayomi.
+            This is the rolling development build of Breeze-plugin-Suwayomi.
             Assets are replaced automatically whenever the main branch is updated.
             This is a pre-release and may contain bugs.
