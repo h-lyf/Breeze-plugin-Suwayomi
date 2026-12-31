@@ -26,10 +26,9 @@ async function config() {
   const serverUrl = (await readSetting("server.url", DEFAULT_SERVER_URL)).trim().replace(/\/+$/, "");
   const username = await readSetting("server.username", "");
   const password = await readSetting("server.password", "");
-  const sourceText = (await readSetting("server.sourceId", "")).trim();
-  const sourceId = sourceText ? Number(sourceText) : 0;
+  const sourceId = (await readSetting("server.sourceId", "")).trim();
   if (!/^https?:\/\//i.test(serverUrl)) throw new Error("服务器地址必须以 http:// 或 https:// 开头");
-  return { serverUrl, username, password, sourceId: Number.isFinite(sourceId) ? sourceId : 0 };
+  return { serverUrl, username, password, sourceId };
 }
 async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
   const cfg = await config();
@@ -76,7 +75,7 @@ async function searchComic(payload: SearchComicPayload = {}): Promise<SearchResu
   const keyword = asString(payload.keyword).trim();
   let mangas: Manga[] = [];
   let hasNextPage = false;
-  if (cfg.sourceId > 0) {
+  if (cfg.sourceId) {
     const data = await gql<{ fetchSourceManga: { mangas: Manga[]; hasNextPage: boolean } }>(
       "mutation SearchSource($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { mangas { " +
       mangaFields + " } hasNextPage } }",
