@@ -15,7 +15,7 @@ type Chapter = {
   pageCount?: number; isRead?: boolean; lastPageRead?: number; sourceOrder?: number; isDownloaded?: boolean;
 };
 type Manga = {
-  id: number; title: string; url?: string; sourceId?: number; thumbnailUrl?: string;
+  id: number; title: string; url?: string; sourceId?: number; thumbnailUrl?: string; initialized?: boolean;
   author?: string; artist?: string; description?: string; genre?: string[];
   status?: string; inLibrary?: boolean; chapters?: { nodes?: Chapter[] };
 };
@@ -46,17 +46,34 @@ async function gql<T>(query: string, variables: Record<string, unknown> = {}): P
   if (!body.data) throw new Error("Suwayomi GraphQL 未返回 data");
   return body.data;
 }
-const mangaFields = "id title url sourceId thumbnailUrl author artist description genre status inLibrary";
+const mangaFields = "id title url sourceId thumbnailUrl initialized author artist description genre status inLibrary";
 const chapterFields = "id url name chapterNumber uploadDate pageCount isRead lastPageRead sourceOrder isDownloaded";
 
 async function loadManga(id: string): Promise<Manga> {
-  const data = await gql<{ manga: Manga }>(
-    "query MangaDetail($id: Int!) { manga(id: $id) { " + mangaFields +
-    " chapters { nodes { " + chapterFields + " } } } }",
-    { id: Number(id) }
-  );
-  if (!data.manga) throw new Error("Suwayomi 中找不到漫画: " + id);
-  return data.manga;
+  const mangaId = Number(id);
+  if (!Number.isSafeInteger(mangaId) || mangaId <= 0) {
+    throw new Error("Suwayomi 漫画 ID 无效: " + id);
+  }
+
+  const query = "query MangaDetail($id: Int!) { manga(id: $id) { " + mangaFields +
+    " chapters { nodes { " + chapterFields + " } } } }";
+  const first = await gql<{ manga: Manga | null }>(query, { id: mangaId });
+  if (!first.manga) throw new Error("Suwayomi 中找不到漫画: " + id);
+
+  // 搜索结果只建立漫画记录，不保证已经从源站抓取详情和章节。
+  // 首次进入详情时主动让 Suwayomi 初始化漫画资料及章节列表。
+  if (!first.manga.initialized) {
+    await gql<{ fetchMangaAndChapters: { manga: Manga } }>(
+      "mutation InitializeManga($input: FetchMangaAndChaptersInput!) { " +
+      "fetchMangaAndChapters(input: $input) { manga { id } } }",
+      { input: { id: mangaId, fetchManga: true, fetchChapters: true } }
+    );
+  }
+
+  // 初始化后重新查询，确保 Breeze 拿到的是数据库中最新的漫画资料和章节。
+  const refreshed = await gql<{ manga: Manga | null }>(query, { id: mangaId });
+  if (!refreshed.manga) throw new Error("Suwayomi 初始化后仍找不到漫画: " + id);
+  return refreshed.manga;
 }
 function listItem(manga: Manga, baseUrl: string) {
   const id = String(manga.id);
