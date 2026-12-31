@@ -51,7 +51,7 @@ const chapterFields = "id url name chapterNumber uploadDate pageCount isRead las
 async function loadManga(id: string): Promise<Manga> {
   const data = await gql<{ manga: Manga }>(
     "query MangaDetail($id: Int!) { manga(id: $id) { " + mangaFields +
-    " chapters(first: 500) { nodes { " + chapterFields + " } } } }",
+    " chapters { nodes { " + chapterFields + " } } } }",
     { id: Number(id) }
   );
   if (!data.manga) throw new Error("Suwayomi 中找不到漫画: " + id);
