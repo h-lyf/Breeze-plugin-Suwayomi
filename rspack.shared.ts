@@ -7,7 +7,7 @@ export function createRspackConfig(rootDir: string, outPath: string, outFileName
     target: "web",
     module: {
       rules: [{
-        test: /\\.tsx?$/,
+        test: /\.tsx?$/,
         exclude: /node_modules/,
         loader: "builtin:swc-loader",
         options: { jsc: { parser: { syntax: "typescript" }, target: "es2019" } }
