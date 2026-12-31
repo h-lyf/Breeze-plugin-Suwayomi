@@ -122,7 +122,7 @@ async function getComicDetail(payload: ComicDetailPayload = {}): Promise<ComicDe
   const normal = {
     comicInfo: {
       id: comicId, title: manga.title,
-      titleMeta: [{ name: "章节数: " + chapters.length, onTap: {}, extern: {} }],
+      titleMeta: [{ name: "章节数: " + chapters.length, onTap: null, extern: {} }],
       creator: {
         id: "author", name: manga.author || "",
         avatar: imageItem("author", absoluteUrl(cfg.serverUrl, coverPath), "author", coverPath),
