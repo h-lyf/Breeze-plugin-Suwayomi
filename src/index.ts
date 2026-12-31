@@ -126,7 +126,7 @@ async function getComicDetail(payload: ComicDetailPayload = {}): Promise<ComicDe
       creator: {
         id: "author", name: manga.author || "",
         avatar: imageItem("author", absoluteUrl(cfg.serverUrl, coverPath), "author", coverPath),
-        onTap: {}, extern: {}
+        onTap: null, extern: {}
       },
       description: manga.description || "",
       cover: imageItem(comicId, absoluteUrl(cfg.serverUrl, coverPath), manga.title, coverPath),
