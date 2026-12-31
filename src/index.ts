@@ -1,0 +1,251 @@
+import type {
+  InfoContract, SearchComicPayload, SearchResultContract, ComicDetailPayload,
+  ComicDetailContract, ReadSnapshotPayload, ReadSnapshotContract,
+  ChapterPayload, ChapterContentContract, FetchImageBytesPayload,
+  SettingChangedPayload, SettingsBundleContract
+} from "breeze-plugin-kit";
+import { pluginConfig, runtime } from "breeze-plugin-kit";
+import { PLUGIN_ID, DEFAULT_SERVER_URL, asString, asNumber, absoluteUrl, imageItem, metadata } from "./common";
+import { buildPluginInfo } from "./get-info";
+
+type Chapter = {
+  id: number; url?: string; name?: string; chapterNumber?: number; uploadDate?: number;
+  pageCount?: number; isRead?: boolean; lastPageRead?: number; sourceOrder?: number; isDownloaded?: boolean;
+};
+type Manga = {
+  id: number; title: string; url?: string; sourceId?: number; thumbnailUrl?: string;
+  author?: string; artist?: string; description?: string; genre?: string[];
+  status?: string; inLibrary?: boolean; chapters?: { nodes?: Chapter[] };
+};
+
+async function readSetting(key: string, fallback: string): Promise<string> {
+  const raw = await pluginConfig.load(key, JSON.stringify({ value: fallback }));
+  try { return asString(JSON.parse(raw)?.value, fallback); } catch { return fallback; }
+}
+async function config() {
+  const serverUrl = (await readSetting("server.url", DEFAULT_SERVER_URL)).trim().replace(/\/+$/, "");
+  const username = await readSetting("server.username", "");
+  const password = await readSetting("server.password", "");
+  const sourceText = (await readSetting("server.sourceId", "")).trim();
+  const sourceId = sourceText ? Number(sourceText) : 0;
+  if (!/^https?:\/\//i.test(serverUrl)) throw new Error("服务器地址必须以 http:// 或 https:// 开头");
+  return { serverUrl, username, password, sourceId: Number.isFinite(sourceId) ? sourceId : 0 };
+}
+async function gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+  const cfg = await config();
+  const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
+  if (cfg.username || cfg.password) headers.authorization = "Basic " + Buffer.from(cfg.username + ":" + cfg.password).toString("base64");
+  const response = await fetch(cfg.serverUrl + "/api/graphql", {
+    method: "POST", headers, body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(30000)
+  });
+  if (!response.ok) throw new Error("Suwayomi HTTP " + response.status + " " + response.statusText);
+  const body = await response.json() as { data?: T; errors?: Array<{ message?: string }> };
+  if (body.errors?.length) throw new Error(body.errors.map((e) => e.message || "GraphQL error").join("; "));
+  if (!body.data) throw new Error("Suwayomi GraphQL 未返回 data");
+  return body.data;
+}
+const mangaFields = "id title url sourceId thumbnailUrl author artist description genre status inLibrary";
+const chapterFields = "id url name chapterNumber uploadDate pageCount isRead lastPageRead sourceOrder isDownloaded";
+
+async function loadManga(id: string): Promise<Manga> {
+  const data = await gql<{ manga: Manga }>(
+    "query MangaDetail($id: Int!) { manga(id: $id) { " + mangaFields +
+    " chapters(first: 500) { nodes { " + chapterFields + " } } } }",
+    { id: Number(id) }
+  );
+  if (!data.manga) throw new Error("Suwayomi 中找不到漫画: " + id);
+  return data.manga;
+}
+function listItem(manga: Manga, baseUrl: string) {
+  const id = String(manga.id);
+  const coverPath = "/api/v1/manga/" + manga.id + "/thumbnail";
+  return {
+    source: PLUGIN_ID, id, title: manga.title || "未命名漫画",
+    subtitle: [manga.author, manga.artist].filter(Boolean).join(" / "),
+    finished: String(manga.status ?? "").toLowerCase().includes("completed"),
+    likesCount: 0, viewsCount: 0, updatedAt: "",
+    cover: imageItem(id, absoluteUrl(baseUrl, coverPath), manga.title || "cover", coverPath, { mangaId: id }),
+    metadata: [metadata("author", "作者", manga.author), metadata("artist", "画师", manga.artist), metadata("tags", "标签", manga.genre)],
+    raw: manga, extern: { mangaId: id }
+  };
+}
+async function searchComic(payload: SearchComicPayload = {}): Promise<SearchResultContract> {
+  const cfg = await config();
+  const page = Math.max(1, asNumber(payload.page, 1));
+  const keyword = asString(payload.keyword).trim();
+  let mangas: Manga[] = [];
+  let hasNextPage = false;
+  if (cfg.sourceId > 0) {
+    const data = await gql<{ fetchSourceManga: { mangas: Manga[]; hasNextPage: boolean } }>(
+      "mutation SearchSource($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { mangas { " +
+      mangaFields + " } hasNextPage } }",
+      { input: { source: cfg.sourceId, type: "SEARCH", page, query: keyword } }
+    );
+    mangas = data.fetchSourceManga?.mangas ?? [];
+    hasNextPage = Boolean(data.fetchSourceManga?.hasNextPage);
+  } else {
+    const data = await gql<{ mangas: { nodes: Manga[]; totalCount: number } }>(
+      "query LibraryMangas($first: Int!, $offset: Int!) { mangas(first: $first, offset: $offset, orderBy: TITLE, orderByType: ASC) { nodes { " +
+      mangaFields + " } totalCount } }",
+      { first: 500, offset: 0 }
+    );
+    const all = data.mangas?.nodes ?? [];
+    const filtered = keyword ? all.filter((m) =>
+      (m.title + " " + (m.author ?? "") + " " + (m.artist ?? "")).toLowerCase().includes(keyword.toLowerCase())) : all;
+    const start = (page - 1) * 30;
+    mangas = filtered.slice(start, start + 30);
+    hasNextPage = start + 30 < filtered.length;
+  }
+  const items = mangas.map((m) => listItem(m, cfg.serverUrl));
+  const paging = { page, pages: hasNextPage ? page + 1 : page, total: items.length, hasReachedMax: !hasNextPage };
+  return {
+    source: PLUGIN_ID, extern: payload.extern ?? null,
+    scheme: { version: "1.0.0", type: "searchResult", source: PLUGIN_ID, list: "comicGrid" },
+    data: { paging, items }, paging, items
+  } as SearchResultContract;
+}
+async function getComicDetail(payload: ComicDetailPayload = {}): Promise<ComicDetailContract> {
+  const cfg = await config();
+  const comicId = asString(payload.comicId);
+  if (!comicId) throw new Error("comicId 不能为空");
+  const manga = await loadManga(comicId);
+  const chapters = manga.chapters?.nodes ?? [];
+  const series = chapters.map((chapter, index) => ({
+    id: String(chapter.id), requestId: String(chapter.id), logicalKey: String(chapter.id),
+    storageChapterId: String(chapter.id),
+    name: chapter.name || ("第 " + (chapter.chapterNumber ?? index + 1) + " 话"),
+    order: asNumber(chapter.sourceOrder, index),
+    extern: { chapterId: String(chapter.id), isRead: Boolean(chapter.isRead), lastPageRead: asNumber(chapter.lastPageRead) }
+  }));
+  const coverPath = "/api/v1/manga/" + manga.id + "/thumbnail";
+  const normal = {
+    comicInfo: {
+      id: comicId, title: manga.title,
+      titleMeta: [{ name: "章节数: " + chapters.length, onTap: {}, extern: {} }],
+      creator: manga.author ? {
+        id: "author", name: manga.author,
+        avatar: imageItem("author", absoluteUrl(cfg.serverUrl, coverPath), "author", coverPath),
+        onTap: {}, extern: {}
+      } : undefined,
+      description: manga.description || "",
+      cover: imageItem(comicId, absoluteUrl(cfg.serverUrl, coverPath), manga.title, coverPath),
+      metadata: [
+        metadata("author", "作者", manga.author), metadata("artist", "画师", manga.artist),
+        metadata("tags", "标签", manga.genre), metadata("status", "状态", manga.status)
+      ],
+      extern: { mangaId: comicId, sourceId: String(manga.sourceId ?? "") }
+    },
+    eps: series, recommend: [], totalViews: 0, totalLikes: 0, totalComments: 0,
+    isFavourite: false, isLiked: false, allowComments: false, allowLike: false,
+    allowCollected: false, allowDownload: true, extern: {}
+  };
+  return {
+    source: PLUGIN_ID, comicId, extern: payload.extern ?? null,
+    scheme: { version: "1.0.0", type: "comicDetail", source: PLUGIN_ID },
+    data: { normal, raw: { comicInfo: manga, series } }
+  } as ComicDetailContract;
+}
+async function fetchPages(chapterId: number) {
+  const data = await gql<{ fetchChapterPages: { pages: string[]; chapter: Chapter } }>(
+    "mutation FetchPages($input: FetchChapterPagesInput!) { fetchChapterPages(input: $input) { pages chapter { " +
+    chapterFields + " } } }",
+    { input: { chapterId } }
+  );
+  return data.fetchChapterPages;
+}
+async function buildSnapshot(comicId: string, chapterId: string) {
+  const cfg = await config();
+  const manga = await loadManga(comicId);
+  const chapters = manga.chapters?.nodes ?? [];
+  const selected = chapters.find((c) => String(c.id) === chapterId);
+  if (!selected) throw new Error("找不到章节: " + chapterId);
+  const fetched = await fetchPages(selected.id);
+  const pages = fetched.pages.map((path, index) => imageItem(
+    String(index), absoluteUrl(cfg.serverUrl, path), "第 " + (index + 1) + " 页", path,
+    { mangaId: comicId, chapterId }
+  ));
+  const summaries = chapters.map((c, index) => ({
+    id: String(c.id), requestId: String(c.id), logicalKey: String(c.id),
+    storageChapterId: String(c.id),
+    name: c.name || ("第 " + (c.chapterNumber ?? index + 1) + " 话"),
+    order: asNumber(c.sourceOrder, index),
+    extern: { isRead: Boolean(c.isRead), lastPageRead: asNumber(c.lastPageRead) }
+  }));
+  const current = summaries.find((c) => c.id === chapterId);
+  if (!current) throw new Error("章节信息缺失");
+  return { cfg, manga, pages, summaries, current };
+}
+async function getChapter(payload: ChapterPayload = {}): Promise<ChapterContentContract> {
+  const comicId = asString(payload.comicId);
+  const chapterId = asString(payload.chapterId);
+  if (!comicId || !chapterId) throw new Error("comicId 和 chapterId 不能为空");
+  const result = await buildSnapshot(comicId, chapterId);
+  return {
+    source: PLUGIN_ID, comicId, chapterId, extern: payload.extern ?? null,
+    scheme: { version: "1.0.0", type: "chapterContent", source: PLUGIN_ID },
+    data: {
+      comic: { id: comicId, source: PLUGIN_ID, title: result.manga.title, extern: { mangaId: comicId } },
+      chapter: { ...result.current, pages: result.pages },
+      chapters: result.summaries
+    }
+  } as ChapterContentContract;
+}
+async function getReadSnapshot(payload: ReadSnapshotPayload = {}): Promise<ReadSnapshotContract> {
+  const comicId = asString(payload.comicId);
+  const chapterId = asString(payload.chapterId);
+  if (!comicId || !chapterId) throw new Error("comicId 和 chapterId 不能为空");
+  const result = await buildSnapshot(comicId, chapterId);
+  return {
+    source: PLUGIN_ID, extern: payload.extern ?? null,
+    data: {
+      comic: { id: comicId, source: PLUGIN_ID, title: result.manga.title, extern: { mangaId: comicId } },
+      chapter: { ...result.current, pages: result.pages },
+      chapters: result.summaries.map((c) => ({ id: c.id, name: c.name, order: c.order, extern: c.extern }))
+    }
+  } as ReadSnapshotContract;
+}
+async function fetchImageBytes(payload: FetchImageBytesPayload = {}): Promise<Uint8Array> {
+  const url = asString(payload.url).trim();
+  if (!url) throw new Error("图片 URL 为空");
+  if (payload.taskGroupKey && await runtime.isTaskGroupCancelled(payload.taskGroupKey)) return new Uint8Array(0);
+  const cfg = await config();
+  const headers: Record<string, string> = { "x-rquickjs-host-offload-binary-v1": "1" };
+  if (cfg.username || cfg.password) headers.authorization = "Basic " + Buffer.from(cfg.username + ":" + cfg.password).toString("base64");
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(payload.timeoutMs ?? 30000) });
+  if (!response.ok) throw new Error("图片下载失败: HTTP " + response.status);
+  return new Uint8Array(await response.arrayBuffer());
+}
+async function getInfo(): Promise<InfoContract> { return buildPluginInfo(); }
+async function getSettingsBundle(): Promise<SettingsBundleContract> {
+  const values = {
+    "server.url": await readSetting("server.url", DEFAULT_SERVER_URL),
+    "server.username": await readSetting("server.username", ""),
+    "server.password": await readSetting("server.password", ""),
+    "server.sourceId": await readSetting("server.sourceId", "")
+  };
+  return {
+    source: PLUGIN_ID,
+    scheme: { version: "1.0.0", type: "settings", sections: [{
+      title: "Suwayomi 服务器",
+      fields: [
+        { key: "server.url", kind: "text", label: "服务器地址", fnPath: "onSettingChanged", persist: true },
+        { key: "server.username", kind: "text", label: "用户名（可选）", fnPath: "onSettingChanged", persist: true },
+        { key: "server.password", kind: "password", label: "密码（可选）", fnPath: "onSettingChanged", persist: true },
+        { key: "server.sourceId", kind: "text", label: "漫画源 ID（留空搜索书架）", fnPath: "onSettingChanged", persist: true }
+      ]
+    }] },
+    data: { canShowUserInfo: false, values }
+  } as SettingsBundleContract;
+}
+async function onSettingChanged(payload: SettingChangedPayload<unknown> = { key: "", value: "" } as SettingChangedPayload<unknown>) {
+  await pluginConfig.save(payload.key, JSON.stringify({ value: payload.value }));
+  return {};
+}
+async function testConnection() {
+  const data = await gql<{ sources: { totalCount?: number; nodes: Array<{ id: number; name: string; lang: string }> } }>(
+    "query TestConnection { sources(first: 100) { totalCount nodes { id name lang } } }"
+  );
+  return { ok: true, sourceCount: data.sources?.totalCount ?? data.sources?.nodes?.length ?? 0, sources: data.sources?.nodes ?? [] };
+}
+export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, getSettingsBundle, onSettingChanged, testConnection };
