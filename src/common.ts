@@ -1,5 +1,5 @@
 export const PLUGIN_ID = "e8c1c5f4-4a2d-4c0a-9b7e-7a8e9d1c2f31";
-export const DEFAULT_SERVER_URL = "http://127.0.0.1:4567";
+export const DEFAULT_SERVER_URL = "";
 export const PLACEHOLDER_IMAGE = "https://httpstat.us/200?breeze-suwayomi-placeholder";
 export function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : value == null ? fallback : String(value);
