@@ -123,11 +123,13 @@ async function getComicDetail(payload: ComicDetailPayload = {}): Promise<ComicDe
     comicInfo: {
       id: comicId, title: manga.title,
       titleMeta: [{ name: "章节数: " + chapters.length, onTap: {}, extern: {} }],
-      creator: manga.author ? {
-        id: "author", name: manga.author,
-        avatar: imageItem("author", absoluteUrl(cfg.serverUrl, coverPath), "author", coverPath),
-        onTap: {}, extern: {}
-      } : undefined,
+      creator: {
+        id: "author", name: manga.author || "",
+        avatar: manga.author
+          ? imageItem("author", absoluteUrl(cfg.serverUrl, coverPath), "author", coverPath)
+          : { id: "", url: "", name: "", path: "", extern: {} },
+        onTap: manga.author ? {} : null, extern: {}
+      },
       description: manga.description || "",
       cover: imageItem(comicId, absoluteUrl(cfg.serverUrl, coverPath), manga.title, coverPath),
       metadata: [
@@ -254,10 +256,19 @@ async function onSettingChanged(payload: SettingChangedPayload<unknown> = { key:
   await pluginConfig.save(payload.key, JSON.stringify({ value: payload.value }));
   return {};
 }
+async function getCapabilitiesBundle() {
+  return {
+    source: PLUGIN_ID,
+    scheme: { version: "1.0.0", type: "capabilities", actions: [
+      { key: "testConnection", title: "测试 Suwayomi 连接", fnPath: "testConnection" }
+    ] },
+    data: {}
+  };
+}
 async function testConnection() {
   const data = await gql<{ sources: { totalCount?: number; nodes: Array<{ id: number; name: string; lang: string }> } }>(
     "query TestConnection { sources(first: 100) { totalCount nodes { id name lang } } }"
   );
   return { ok: true, sourceCount: data.sources?.totalCount ?? data.sources?.nodes?.length ?? 0, sources: data.sources?.nodes ?? [] };
 }
-export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, getSettingsBundle, onSettingChanged, testConnection };
+export default { getInfo, searchComic, getComicDetail, getChapter, getReadSnapshot, fetchImageBytes, getSettingsBundle, getCapabilitiesBundle, onSettingChanged, testConnection };
