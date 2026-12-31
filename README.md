@@ -25,7 +25,7 @@ Breeze 插件：连接自托管的 [Suwayomi-Server](https://github.com/Suwayomi
 ## 安装
 
 1. 打开 [Development Build](https://github.com/h-lyf/Breeze-plugin-Suwayomi/releases/tag/dev)。
-2. 下载最新的 `manifest.json` 和 `breeze-plugin-suwayomi.bundle.cjs`（如果 Breeze 的插件导入流程要求对应文件）。
+2. 下载最新的 `manifest.json` 和 `breeze-plugin-suwayomi.bundle.cjs`。
 3. 按 Breeze 的插件导入方式安装插件。
 4. 打开插件设置，填写 Suwayomi 服务器地址。
 
@@ -41,7 +41,7 @@ Breeze 插件：连接自托管的 [Suwayomi-Server](https://github.com/Suwayomi
 | --- | --- |
 | Breeze 与 Suwayomi 在同一台设备 | `http://127.0.0.1:4567` |
 | 其他设备通过局域网访问 Suwayomi | `http://设备局域网 IP:4567` |
-| 本项目测试环境示例 | `http://10.0.1.2:4567` |
+| 局域网地址示例 | `http://10.0.1.2:4567` |
 
 请确保运行 Breeze 的设备能够访问该地址，并且 Suwayomi 服务端允许来自该设备的连接。
 
