@@ -152,7 +152,9 @@ async function searchComic(payload: SearchComicPayload = {}): Promise<SearchResu
   }
 
   if (sourceIds.length > 0) {
-    const results = await Promise.all(sourceIds.map(async (sourceId) => {
+    // 每个漫画源独立执行：单个源超时、离线或返回 GraphQL 错误，不应中断其他源。
+    const uniqueSourceIds = Array.from(new Set(sourceIds));
+    const settled = await Promise.allSettled(uniqueSourceIds.map(async (sourceId) => {
       const data = await gql<{ fetchSourceManga: { mangas: Manga[]; hasNextPage: boolean } }>(
         "mutation SearchSource($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { mangas { " +
         mangaFields + " } hasNextPage } }",
@@ -160,16 +162,31 @@ async function searchComic(payload: SearchComicPayload = {}): Promise<SearchResu
       );
       return data.fetchSourceManga ?? { mangas: [], hasNextPage: false };
     }));
+
+    const failedSources: string[] = [];
+    let successfulSources = 0;
     const seen = new Set<string>();
-    for (const result of results) {
-      for (const manga of result.mangas ?? []) {
+    for (let index = 0; index < settled.length; index++) {
+      const result = settled[index];
+      if (result.status === "rejected") {
+        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason ?? "未知错误");
+        failedSources.push(uniqueSourceIds[index] + ": " + reason.slice(0, 160));
+        continue;
+      }
+      successfulSources++;
+      for (const manga of result.value.mangas ?? []) {
         const key = String(manga.id);
         if (!seen.has(key)) {
           seen.add(key);
           mangas.push(manga);
         }
       }
-      hasNextPage = hasNextPage || Boolean(result.hasNextPage);
+      hasNextPage = hasNextPage || Boolean(result.value.hasNextPage);
+    }
+
+    if (successfulSources === 0 && failedSources.length > 0) {
+      throw new Error("所有漫画源均搜索失败。请检查 Suwayomi 源状态或稍后重试。详情：" +
+        failedSources.slice(0, 5).join("；"));
     }
   }
   const items = mangas.map((m) => listItem(m, cfg.serverUrl));
