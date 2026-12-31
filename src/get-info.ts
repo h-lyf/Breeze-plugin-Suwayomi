@@ -7,6 +7,6 @@ export function buildPluginInfo(): InfoContract {
     describe: "连接自托管 Suwayomi-Server，搜索漫画并在线阅读章节。",
     version: "0.1.0", home: "https://github.com/h-lyf/Breeze-plug-Suwayomi",
     updateUrl: "https://api.github.com/repos/h-lyf/Breeze-plug-Suwayomi/releases/latest",
-    npmName: "breeze-plugin-suwayomi", function: []
+    npmName: "breeze-plugin-suwayomi", haveCloudFavorite: true, function: []
   };
 }
