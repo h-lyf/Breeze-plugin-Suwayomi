@@ -226,18 +226,6 @@ async function getSettingsBundle(): Promise<SettingsBundleContract> {
     "server.password": await readSetting("server.password", ""),
     "server.sourceId": await readSetting("server.sourceId", "")
   };
-  let sourceOptions: Array<{ label: string; value: string }> = [{ label: "仅搜索书架", value: "" }];
-  try {
-    const sourceData = await gql<{ sources: { nodes: Array<{ id: number; name: string; lang: string }> } }>(
-      "query PluginSources { sources(first: 200) { nodes { id name lang } } }"
-    );
-    sourceOptions = sourceOptions.concat((sourceData.sources?.nodes ?? []).map((s) => ({
-      label: s.name + " (" + s.lang + ") · ID " + s.id,
-      value: String(s.id)
-    })));
-  } catch {
-    // Server URL may not have been configured yet. Keep the settings page usable.
-  }
   return {
     source: PLUGIN_ID,
     scheme: { version: "1.0.0", type: "settings", sections: [{
@@ -246,7 +234,7 @@ async function getSettingsBundle(): Promise<SettingsBundleContract> {
         { key: "server.url", kind: "text", label: "服务器地址", fnPath: "onSettingChanged", persist: true },
         { key: "server.username", kind: "text", label: "用户名（可选）", fnPath: "onSettingChanged", persist: true },
         { key: "server.password", kind: "password", label: "密码（可选）", fnPath: "onSettingChanged", persist: true },
-        { key: "server.sourceId", kind: "choice", label: "漫画源", options: sourceOptions, fnPath: "onSettingChanged", persist: true }
+        { key: "server.sourceId", kind: "text", label: "漫画源 ID（留空搜索书架）", fnPath: "onSettingChanged", persist: true }
       ]
     }] },
     data: { canShowUserInfo: false, values }
